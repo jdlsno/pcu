@@ -1,0 +1,500 @@
+
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Flappy Bird</title>
+
+    <style>
+        body {
+            text-align: center;
+            font-family: Arial;
+        }
+
+        canvas {
+            border: 2px solid black;
+            background: skyblue;
+        }
+    </style>
+</head>
+
+<body>
+    <h1>Flappy Bird</h1>
+
+    <p>
+        점수: <span id="score">0</span> |
+        최고 기록: <span id="highScore">0</span>
+    </p>
+
+    <p>
+        조작: Space 키 또는 마우스 클릭
+        <button id="restartBtn" onclick="restart(); this.blur();">
+            다시 시작
+        </button>
+    </p>
+
+    <canvas id="gameCanvas" width="400" height="500"></canvas>
+
+    <script>
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+
+        const scoreText = document.getElementById("score");
+        const highScoreText = document.getElementById("highScore");
+
+        let score = 0;
+        let gameOver = false;
+        let countdown = 3;
+
+        // 새 설정
+        const bird = {
+            x: 80,
+            y: 250,
+            radius: 15,
+            velocity: 0,
+            gravity: 0.3,
+            jumpPower: -8
+        };
+
+        // 새 그리기
+        function drawBird() {
+            ctx.beginPath();
+            ctx.arc(bird.x, bird.y, bird.radius, 0, Math.PI * 2);
+            ctx.fillStyle = "yellow";
+            ctx.fill();
+
+            ctx.fillStyle = "black";
+            ctx.beginPath();
+            ctx.arc(bird.x + 5, bird.y - 5, 3, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 보호막 표시
+            if (shieldActive) {
+                ctx.beginPath();
+                ctx.arc(bird.x, bird.y, 25, 0, Math.PI * 2);
+                ctx.strokeStyle = "cyan";
+                ctx.lineWidth = 4;
+                ctx.stroke();
+            }
+        }
+
+        // 새 이동
+        function moveBird() {
+            bird.velocity += bird.gravity;
+            bird.y += bird.velocity;
+
+            if (bird.y - bird.radius < 0 ||
+                bird.y + bird.radius > canvas.height) {
+                endGame();
+            }
+        }
+
+        // 점프
+        function jump() {
+            if (gameOver || countdown > 0) return;
+
+            bird.velocity = bird.jumpPower;
+        }
+
+        document.addEventListener("keydown", function (event) {
+            if (event.code === "Space") {
+                event.preventDefault();
+                jump();
+            }
+        });
+
+        canvas.addEventListener("click", jump);
+
+        // 재시작
+        function restart() {
+            if (!gameOver) return;
+
+            bird.y = 250;
+            bird.velocity = 0;
+
+            pipes.length = 0;
+            coins.length = 0;
+            shields.length = 0;
+
+            score = 0;
+            scoreText.textContent = 0;
+
+            shieldActive = false;
+            shieldEndTime = 0;
+
+            gameOver = false;
+
+            startCountdown();
+            gameLoop();
+        }
+
+        // 카운트다운
+        function startCountdown() {
+            countdown = 3;
+
+            const timer = setInterval(function () {
+                countdown--;
+
+                if (countdown <= 0) {
+                    clearInterval(timer);
+                }
+            }, 1000);
+        }
+
+        // 장애물 설정
+        const pipes = [];
+        const pipeWidth = 60;
+        const pipeGap = 140;
+        let pipeSpeed = 3;
+
+        function createPipe() {
+            if (countdown > 0 || gameOver) return;
+
+            const topHeight = Math.random() * 220 + 50;
+
+            pipes.push({
+                x: canvas.width,
+                topHeight: topHeight,
+                bottomY: topHeight + pipeGap,
+                passed: false
+            });
+        }
+
+        // 장애물 그리기
+        function drawPipes() {
+            ctx.fillStyle = "green";
+
+            for (let pipe of pipes) {
+                ctx.fillRect(pipe.x, 0, pipeWidth, pipe.topHeight);
+                ctx.fillRect(
+                    pipe.x,
+                    pipe.bottomY,
+                    pipeWidth,
+                    canvas.height - pipe.bottomY
+                );
+            }
+        }
+
+        // 장애물 이동
+        function movePipes() {
+            for (let pipe of pipes) {
+                pipe.x -= pipeSpeed;
+
+                if (!pipe.passed && pipe.x + pipeWidth < bird.x) {
+                    score++;
+                    scoreText.textContent = score;
+                    pipe.passed = true;
+
+                    updateHighScore();
+                }
+            }
+
+            for (let i = pipes.length - 1; i >= 0; i--) {
+                if (pipes[i].x + pipeWidth < 0) {
+                    pipes.splice(i, 1);
+                }
+            }
+        }
+
+        // 장애물 충돌 확인
+        function checkCollision() {
+            for (let pipe of pipes) {
+                const birdLeft = bird.x - bird.radius;
+                const birdRight = bird.x + bird.radius;
+                const birdTop = bird.y - bird.radius;
+                const birdBottom = bird.y + bird.radius;
+
+                const pipeLeft = pipe.x;
+                const pipeRight = pipe.x + pipeWidth;
+
+                const hitTopPipe =
+                    birdRight > pipeLeft &&
+                    birdLeft < pipeRight &&
+                    birdTop < pipe.topHeight;
+
+                const hitBottomPipe =
+                    birdRight > pipeLeft &&
+                    birdLeft < pipeRight &&
+                    birdBottom > pipe.bottomY;
+
+                // 보호막이 없을 때만 충돌
+                if (!shieldActive && (hitTopPipe || hitBottomPipe)) {
+                    endGame();
+                    return;
+                }
+            }
+        }
+
+        // ==========================
+        // 1번 기능 : 코인 획득
+        // ==========================
+
+        const coins = [];
+
+        function createCoin() {
+            if (countdown > 0 || gameOver) return;
+
+            coins.push({
+                x: canvas.width,
+                y: Math.random() * 350 + 70,
+                radius: 10
+            });
+        }
+
+        // 코인 그리기
+        function drawCoins() {
+            for (let coin of coins) {
+                ctx.beginPath();
+                ctx.arc(
+                    coin.x,
+                    coin.y,
+                    coin.radius,
+                    0,
+                    Math.PI * 2
+                );
+
+                ctx.fillStyle = "gold";
+                ctx.fill();
+
+                ctx.strokeStyle = "orange";
+                ctx.lineWidth = 3;
+                ctx.stroke();
+
+                ctx.fillStyle = "black";
+                ctx.font = "12px Arial";
+                ctx.textAlign = "center";
+                ctx.fillText("$", coin.x, coin.y + 4);
+            }
+        }
+
+        // 코인 이동 및 획득 확인
+        function moveCoins() {
+            for (let i = coins.length - 1; i >= 0; i--) {
+                let coin = coins[i];
+
+                coin.x -= pipeSpeed;
+
+                const distance = Math.sqrt(
+                    (bird.x - coin.x) ** 2 +
+                    (bird.y - coin.y) ** 2
+                );
+
+                if (distance < bird.radius + coin.radius) {
+                    score += 5;
+                    scoreText.textContent = score;
+
+                    updateHighScore();
+
+                    coins.splice(i, 1);
+                    continue;
+                }
+
+                if (coin.x + coin.radius < 0) {
+                    coins.splice(i, 1);
+                }
+            }
+        }
+
+        // ==========================
+        // 7번 기능 : 보호막
+        // ==========================
+
+        const shields = [];
+
+        let shieldActive = false;
+        let shieldEndTime = 0;
+
+        // 보호막 아이템 생성
+        function createShield() {
+            if (countdown > 0 || gameOver) return;
+
+            shields.push({
+                x: canvas.width,
+                y: Math.random() * 350 + 70,
+                radius: 13
+            });
+        }
+
+        // 보호막 아이템 그리기
+        function drawShields() {
+            for (let shield of shields) {
+                ctx.beginPath();
+                ctx.arc(
+                    shield.x,
+                    shield.y,
+                    shield.radius,
+                    0,
+                    Math.PI * 2
+                );
+
+                ctx.fillStyle = "deepskyblue";
+                ctx.fill();
+
+                ctx.strokeStyle = "white";
+                ctx.lineWidth = 3;
+                ctx.stroke();
+
+                ctx.fillStyle = "white";
+                ctx.font = "bold 16px Arial";
+                ctx.textAlign = "center";
+                ctx.fillText("+", shield.x, shield.y + 6);
+            }
+        }
+
+        // 보호막 이동 및 획득 확인
+        function moveShields() {
+            for (let i = shields.length - 1; i >= 0; i--) {
+                let shield = shields[i];
+
+                shield.x -= pipeSpeed;
+
+                const distance = Math.sqrt(
+                    (bird.x - shield.x) ** 2 +
+                    (bird.y - shield.y) ** 2
+                );
+
+                if (distance < bird.radius + shield.radius) {
+                    shieldActive = true;
+
+                    // 보호막 5초 지속
+                    shieldEndTime = Date.now() + 5000;
+
+                    shields.splice(i, 1);
+                    continue;
+                }
+
+                if (shield.x + shield.radius < 0) {
+                    shields.splice(i, 1);
+                }
+            }
+        }
+
+        // 보호막 시간 확인
+        function updateShield() {
+            if (shieldActive && Date.now() >= shieldEndTime) {
+                shieldActive = false;
+            }
+
+            if (shieldActive) {
+                const remaining = Math.ceil(
+                    (shieldEndTime - Date.now()) / 1000
+                );
+
+                ctx.font = "18px Arial";
+                ctx.fillStyle = "blue";
+                ctx.textAlign = "center";
+
+                ctx.fillText(
+                    "보호막: " + remaining + "초",
+                    canvas.width / 2,
+                    35
+                );
+            }
+        }
+
+        // ==========================
+        // 최고 기록
+        // ==========================
+
+        let highScore =
+            Number(localStorage.getItem("flappyHighScore")) || 0;
+
+        highScoreText.textContent = highScore;
+
+        function updateHighScore() {
+            if (score > highScore) {
+                highScore = score;
+
+                highScoreText.textContent = highScore;
+
+                localStorage.setItem("flappyHighScore", highScore);
+            }
+        }
+
+        // 게임 오버
+        function endGame() {
+            if (gameOver) return;
+
+            gameOver = true;
+
+            ctx.fillStyle = "rgba(0,0,0,0.7)";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.font = "32px Arial";
+            ctx.fillStyle = "white";
+            ctx.textAlign = "center";
+
+            ctx.fillText(
+                "게임 오버!",
+                canvas.width / 2,
+                canvas.height / 2 - 30
+            );
+
+            ctx.fillText(
+                "점수: " + score,
+                canvas.width / 2,
+                canvas.height / 2 + 20
+            );
+        }
+
+        // ==========================
+        // 게임 실행
+        // ==========================
+
+        function gameLoop() {
+            if (gameOver) return;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            if (countdown > 0) {
+                drawBird();
+
+                ctx.font = "80px Arial";
+                ctx.fillStyle = "white";
+                ctx.textAlign = "center";
+
+                ctx.fillText(
+                    countdown,
+                    canvas.width / 2,
+                    canvas.height / 2
+                );
+
+                requestAnimationFrame(gameLoop);
+                return;
+            }
+
+            moveBird();
+
+            if (gameOver) return;
+
+            movePipes();
+            moveCoins();
+            moveShields();
+
+            checkCollision();
+
+            if (gameOver) return;
+
+            drawBird();
+            drawPipes();
+            drawCoins();
+            drawShields();
+
+            updateShield();
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        // 아이템 및 장애물 생성 주기
+        setInterval(createPipe, 1500);
+        setInterval(createCoin, 2500);
+        setInterval(createShield, 10000);
+
+        startCountdown();
+        gameLoop();
+
+    </script>
+</body>
+
+</html>
