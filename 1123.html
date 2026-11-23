@@ -1,0 +1,328 @@
+
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>RPG 보석 찾기</title>
+    <style>
+        body {
+            text-align: center;
+            font-family: Arial, sans-serif;
+        }
+        canvas {
+            border: 2px solid black;
+        }
+    </style>
+</head>
+
+<body>
+    <h1>RPG 보석 찾기</h1>
+    <p>방향키: 이동 / NPC 근처에서 Space: 대화 / R: 다시 시작</p>
+    <canvas id="gameCanvas" width="640" height="480"></canvas>
+
+    <script>
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+        const tileSize = 40;
+
+        let gameClear = false;
+        let gameOver = false;
+        let health = 3;
+        let invincible = 0;
+
+        const map = [
+            [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+            [1,0,0,0,0,0,0,0,0,0,0,0,0,0,2,1],
+            [1,0,0,0,1,1,1,0,0,0,1,1,0,0,0,1],
+            [1,0,0,0,1,0,0,0,0,0,1,0,0,0,0,1],
+            [1,0,0,0,1,0,0,0,2,0,1,0,0,0,0,1],
+            [1,0,1,1,1,0,0,0,0,0,1,1,1,0,0,1],
+            [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+            [1,0,0,2,0,0,1,1,1,1,1,0,0,0,0,1],
+            [1,0,0,0,0,0,0,0,0,0,0,0,0,2,0,1],
+            [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]
+        ];
+
+        function drawMap() {
+            for(let row=0; row<map.length; row++){
+                for(let col=0; col<map[row].length; col++){
+                    const tile = map[row][col];
+
+                    if(tile===0) ctx.fillStyle="#7ac943";
+                    if(tile===1) ctx.fillStyle="#5a3a1a";
+                    if(tile===2) ctx.fillStyle="#3498db";
+
+                    ctx.fillRect(col*tileSize,row*tileSize,40,40);
+                    ctx.strokeStyle="#777";
+                    ctx.strokeRect(col*tileSize,row*tileSize,40,40);
+                }
+            }
+        }
+
+        const npc = {x:480,y:280,width:32,height:32};
+
+        function drawNPC() {
+            ctx.fillStyle="purple";
+            ctx.fillRect(npc.x,npc.y,npc.width,npc.height);
+
+            ctx.fillStyle="white";
+            ctx.fillRect(npc.x+7,npc.y+8,5,5);
+            ctx.fillRect(npc.x+20,npc.y+8,5,5);
+
+            if(isNearNPC() && !gameClear){
+                ctx.fillStyle="black";
+                ctx.font="14px Arial";
+                ctx.fillText("Space",npc.x-5,npc.y-8);
+            }
+        }
+
+        const player = {
+            x:80,y:80,width:28,height:28,speed:4
+        };
+
+        function drawPlayer() {
+            if(invincible>0 && Math.floor(invincible/5)%2===0) return;
+
+            ctx.fillStyle="red";
+            ctx.fillRect(player.x,player.y,player.width,player.height);
+
+            ctx.fillStyle="white";
+            ctx.fillRect(player.x+6,player.y+8,5,5);
+            ctx.fillRect(player.x+17,player.y+8,5,5);
+        }
+
+        const monster = {
+            x:280,y:240,width:28,height:28,speed:1.2
+        };
+
+        function drawMonster() {
+            ctx.fillStyle="darkgreen";
+            ctx.fillRect(monster.x,monster.y,monster.width,monster.height);
+
+            ctx.fillStyle="red";
+            ctx.fillRect(monster.x+5,monster.y+7,5,5);
+            ctx.fillRect(monster.x+18,monster.y+7,5,5);
+        }
+
+        const gems = [
+            {x:140,y:300,color:"red",taken:false},
+            {x:340,y:180,color:"blue",taken:false},
+            {x:580,y:60,color:"lime",taken:false}
+        ];
+
+        let questStarted = false;
+        let gemCount = 0;
+
+        const keys = {};
+
+        document.addEventListener("keydown",function(event){
+            keys[event.key]=true;
+
+            if(event.key.startsWith("Arrow") || event.code==="Space"){
+                event.preventDefault();
+            }
+
+            if(event.repeat) return;
+
+            if(event.key==="r" || event.key==="R"){
+                location.reload();
+            }
+
+            if(event.code==="Space" && isNearNPC() &&
+               !gameClear && !gameOver){
+
+                if(!questStarted){
+                    questStarted=true;
+                }
+                else if(gemCount===3){
+                    gameClear=true;
+                }
+            }
+        });
+
+        document.addEventListener("keyup",function(event){
+            keys[event.key]=false;
+        });
+
+        function movePlayer() {
+            if(gameClear || gameOver) return;
+
+            let nextX=player.x;
+            let nextY=player.y;
+
+            if(keys["ArrowLeft"]) nextX-=player.speed;
+            if(keys["ArrowRight"]) nextX+=player.speed;
+            if(keys["ArrowUp"]) nextY-=player.speed;
+            if(keys["ArrowDown"]) nextY+=player.speed;
+
+            if(!isWall(nextX,player.y,player.width,player.height)){
+                player.x=nextX;
+            }
+
+            if(!isWall(player.x,nextY,player.width,player.height)){
+                player.y=nextY;
+            }
+        }
+
+        function isWall(x,y,width,height){
+            const left=Math.floor(x/tileSize);
+            const right=Math.floor((x+width-1)/tileSize);
+            const top=Math.floor(y/tileSize);
+            const bottom=Math.floor((y+height-1)/tileSize);
+
+            if(left<0 || right>=map[0].length || top<0 ||
+               bottom>=map.length || !map[top] || !map[bottom]){
+                return true;
+            }
+
+            return map[top][left]===1 || map[top][right]===1 ||
+                   map[bottom][left]===1 || map[bottom][right]===1;
+        }
+
+        function isNearNPC() {
+            const dx=player.x+player.width/2-(npc.x+npc.width/2);
+            const dy=player.y+player.height/2-(npc.y+npc.height/2);
+
+            return Math.sqrt(dx*dx+dy*dy)<70;
+        }
+
+        function moveMonster() {
+            if(!questStarted || gameClear || gameOver) return;
+
+            let dx=player.x-monster.x;
+            let dy=player.y-monster.y;
+            let distance=Math.sqrt(dx*dx+dy*dy);
+
+            if(distance>0){
+                let nextX=monster.x+(dx/distance)*monster.speed;
+                let nextY=monster.y+(dy/distance)*monster.speed;
+
+                if(!isWall(nextX,monster.y,monster.width,monster.height)){
+                    monster.x=nextX;
+                }
+
+                if(!isWall(monster.x,nextY,monster.width,monster.height)){
+                    monster.y=nextY;
+                }
+            }
+
+            if(invincible===0 &&
+               player.x<monster.x+monster.width &&
+               player.x+player.width>monster.x &&
+               player.y<monster.y+monster.height &&
+               player.y+player.height>monster.y){
+
+                health--;
+                invincible=60;
+
+                player.x=80;
+                player.y=80;
+
+                if(health<=0){
+                    gameOver=true;
+                }
+            }
+        }
+
+        function drawGems() {
+            if(!questStarted) return;
+
+            for(let gem of gems){
+                if(!gem.taken){
+                    ctx.fillStyle=gem.color;
+                    ctx.beginPath();
+                    ctx.arc(gem.x,gem.y,10,0,Math.PI*2);
+                    ctx.fill();
+
+                    if(Math.abs(player.x-gem.x)<25 &&
+                       Math.abs(player.y-gem.y)<25){
+                        gem.taken=true;
+                        gemCount++;
+                    }
+                }
+            }
+        }
+
+        function drawInfo() {
+            ctx.fillStyle="white";
+            ctx.fillRect(0,400,640,80);
+
+            ctx.fillStyle="black";
+            ctx.font="18px Arial";
+            ctx.fillText("보석: "+gemCount+"/3",20,435);
+            ctx.fillText("체력: "+health+"/3",170,435);
+
+            let goal=questStarted?"보석을 모으세요":"NPC를 만나세요";
+
+            if(gemCount===3) goal="NPC에게 돌아가세요!";
+            if(gameClear) goal="퀘스트 완료!";
+
+            ctx.fillText(goal,330,435);
+
+            ctx.font="14px Arial";
+            ctx.fillText("방향키 이동 / Space 대화 / R 재시작",20,465);
+        }
+
+        function gameLoop() {
+            ctx.clearRect(0,0,canvas.width,canvas.height);
+
+            movePlayer();
+            moveMonster();
+
+            if(invincible>0) invincible--;
+
+            drawMap();
+            drawGems();
+            drawNPC();
+
+            if(questStarted && !gameOver){
+                drawMonster();
+            }
+
+            drawPlayer();
+            drawInfo();
+
+            if(gameClear){
+                ctx.fillStyle="white";
+                ctx.fillRect(70,130,500,180);
+
+                ctx.strokeStyle="black";
+                ctx.lineWidth=1;
+                ctx.strokeRect(70,130,500,180);
+
+                ctx.fillStyle="black";
+                ctx.textAlign="center";
+
+                ctx.font="30px Arial";
+                ctx.fillText("게임 클리어!",320,200);
+
+                ctx.font="20px Arial";
+                ctx.fillText("보석 수집 성공",320,247);
+                ctx.fillText("R 키 : 다시 시작",320,282);
+
+                ctx.textAlign="left";
+            }
+
+            if(gameOver){
+                ctx.fillStyle="rgba(0,0,0,0.7)";
+                ctx.fillRect(0,0,640,400);
+
+                ctx.fillStyle="white";
+                ctx.textAlign="center";
+
+                ctx.font="bold 45px Arial";
+                ctx.fillText("GAME OVER",320,200);
+
+                ctx.font="20px Arial";
+                ctx.fillText("R 키 : 다시 시작",320,240);
+
+                ctx.textAlign="left";
+            }
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        gameLoop();
+    </script>
+</body>
+</html>
